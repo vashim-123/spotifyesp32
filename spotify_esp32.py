@@ -3,6 +3,7 @@ import serial, spotipy, keyboard, requests
 from PIL import Image
 from spotipy.oauth2 import SpotifyOAuth
 import config
+import colorsys
 
 ser = serial.Serial("COM7", 115200, timeout=1)
 time.sleep(2)
@@ -22,11 +23,27 @@ def clean(text):
     text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
     return text.replace("|", "/").strip() or "?"
 
+def rgb565(r, g, b):
+    return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
+
+def theme_color(img):
+    groups = [[] for _ in range(12)]
+    for r, g, b in img.resize((32, 32)).getdata():
+        h, s, v = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
+        if s > 0.3 and v > 0.25:
+            groups[int(h * 12) % 12].append((h, s))
+    best = max(groups, key=len)
+    if len(best) < 30:               # dark or black and white cover
+        return rgb565(30, 215, 96)
+    h = sum(p[0] for p in best) / len(best)
+    s = min(sum(p[1] for p in best) / len(best), 0.75)
+    return rgb565(*(int(c * 255) for c in colorsys.hsv_to_rgb(h, s, 0.95)))
+
 def send_art(url):
     data = requests.get(url, timeout=5).content
     img = Image.open(io.BytesIO(data)).convert("RGB").resize((64, 64))
-    pixels = [((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
-              for r, g, b in img.getdata()]
+    send(f"THEME:{theme_color(img)}")
+    pixels = [rgb565(*p) for p in img.getdata()]
     send("ART")
     ser.write(struct.pack("<4096H", *pixels))
     ser.flush()

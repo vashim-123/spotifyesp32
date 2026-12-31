@@ -7,24 +7,36 @@
 #define TFT_RST 4
 Adafruit_ST7735 tft(TFT_CS, TFT_DC, TFT_RST);
 
-#define BG     0x0006   // dark navy
-#define ACCENT 0x1DCA   // green
-#define GREY   0x8410
+#define GREY 0xC618
 
-String state = "WAITING";
+uint16_t theme = 0x1EEC;             // green until a song arrives
+String state = "WAITING", title = "", artist = "";
 int pos = 0, dur = 0;
 uint16_t row[64];
 
+// theme colour fading to black, top to bottom
+uint16_t bg(int y) {
+  int f = (127 - y) * 45 / 127;
+  int r = ((theme >> 11) & 31) * f / 100;
+  int g = ((theme >> 5) & 63) * f / 100;
+  int b = (theme & 31) * f / 100;
+  return (r << 11) | (g << 5) | b;
+}
+
+void clearArea(int x, int y, int w, int h) {
+  for (int i = y; i < y + h; i++) tft.drawFastHLine(x, i, w, bg(i));
+}
+
 void drawButton() {
-  tft.fillCircle(36, 92, 14, ACCENT);
-  if (state == "PLAYING") {          // pause icon
-    tft.fillRect(30, 85, 4, 15, BG);
-    tft.fillRect(39, 85, 4, 15, BG);
-  } else {                           // play icon
-    tft.fillTriangle(32, 84, 32, 100, 44, 92, BG);
+  tft.fillCircle(36, 92, 14, theme);
+  if (state == "PLAYING") {
+    tft.fillRect(30, 85, 4, 15, ST77XX_BLACK);
+    tft.fillRect(39, 85, 4, 15, ST77XX_BLACK);
+  } else {
+    tft.fillTriangle(32, 84, 32, 100, 44, 92, ST77XX_BLACK);
   }
-  tft.fillRect(0, 112, 72, 10, BG);
-  tft.setTextColor(ACCENT);
+  clearArea(0, 112, 72, 10);
+  tft.setTextColor(theme);
   tft.setCursor(36 - state.length() * 3, 112);
   tft.print(state);
 }
@@ -36,17 +48,17 @@ void printTime(int x, int s) {
 
 void drawProgress() {
   int w = dur > 0 ? constrain((long)pos * 76 / dur, 0L, 76L) : 0;
-  tft.fillRect(72, 75, 86, 24, BG);
+  clearArea(72, 75, 86, 24);
   tft.drawFastHLine(76, 80, 76, GREY);
-  tft.fillRect(76, 79, w, 3, ACCENT);
+  tft.fillRect(76, 79, w, 3, theme);
   tft.fillCircle(76 + w, 80, 3, ST77XX_WHITE);
   tft.setTextColor(ST77XX_WHITE);
   printTime(74, pos);
   printTime(130, dur);
 }
 
-void drawTrack(String title, String artist) {
-  tft.fillRect(72, 22, 88, 50, BG);
+void drawTrack() {
+  clearArea(72, 22, 88, 50);
   tft.setTextColor(ST77XX_WHITE);
   tft.setCursor(74, 24);
   tft.print(title.substring(0, 14));
@@ -56,34 +68,39 @@ void drawTrack(String title, String artist) {
     tft.setCursor(74, 34);
     tft.print(rest);
   }
-  tft.setTextColor(GREY);
+  tft.setTextColor(theme);
   tft.setCursor(74, 54);
   tft.print(artist.substring(0, 14));
 }
 
+void drawAll() {
+  clearArea(0, 0, 160, 128);
+  tft.drawRect(3, 3, 66, 66, theme);
+  tft.fillCircle(77, 9, 3, theme);
+  tft.setTextColor(ST77XX_WHITE);
+  tft.setCursor(84, 6);
+  tft.print("SPOTIFY");
+  tft.drawFastHLine(74, 18, 82, theme);
+  drawTrack();
+  drawButton();
+  drawProgress();
+}
+
 void equalizer() {
-  tft.fillRect(134, 4, 22, 12, BG);
+  clearArea(134, 4, 22, 12);
   for (int i = 0; i < 4; i++) {
     int h = state == "PLAYING" ? random(3, 12) : 3;
-    tft.fillRect(136 + i * 5, 16 - h, 3, h, ACCENT);
+    tft.fillRect(136 + i * 5, 16 - h, 3, h, theme);
   }
 }
 
 void setup() {
-  Serial.setRxBufferSize(10000);     // must be before begin
+  Serial.setRxBufferSize(10000);
   Serial.begin(115200);
   tft.initR(INITR_BLACKTAB);
   tft.setRotation(1);
   tft.setTextWrap(false);
-  tft.fillScreen(BG);
-  tft.drawRect(3, 3, 66, 66, GREY);
-  tft.fillCircle(77, 9, 3, ACCENT);
-  tft.setTextColor(ST77XX_WHITE);
-  tft.setCursor(84, 6);
-  tft.print("SPOTIFY");
-  tft.drawFastHLine(74, 18, 82, GREY);
-  drawButton();
-  drawProgress();
+  drawAll();
 }
 
 void loop() {
@@ -98,7 +115,14 @@ void loop() {
   line.trim();
   if (line.startsWith("TRACK:")) {
     int sep = line.indexOf('|');
-    if (sep >= 0) drawTrack(line.substring(6, sep), line.substring(sep + 1));
+    if (sep >= 0) {
+      title = line.substring(6, sep);
+      artist = line.substring(sep + 1);
+      drawTrack();
+    }
+  } else if (line.startsWith("THEME:")) {
+    theme = line.substring(6).toInt();
+    drawAll();
   } else if (line.startsWith("STATE:")) {
     state = line.substring(6);
     drawButton();
