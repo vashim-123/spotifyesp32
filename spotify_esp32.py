@@ -12,7 +12,7 @@ sp = spotipy.Spotify(auth_manager=SpotifyOAuth(
     client_secret=config.CLIENT_SECRET,
     redirect_uri="http://127.0.0.1:8888/callback",
     scope="user-read-playback-state user-modify-playback-state",
-    cache_path=r"D:\python programs\python programs\.spotify_cache"
+    cache_path=".spotify_cache"
 ))
 
 def send(msg):
